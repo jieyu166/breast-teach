@@ -21,6 +21,7 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
+TEACH_SUFFIX = ".teach.json"
 
 
 # ---------- sources ----------
@@ -35,13 +36,35 @@ class DirSource:
         folder = self.base / path
         if not folder.is_dir():
             return []
-        return sorted(p.stem for p in folder.glob("*.json"))
+        return sorted(p.stem for p in folder.glob("*.json") if not p.name.endswith(TEACH_SUFFIX))
 
     def read_json(self, path: str, stem: str):
         try:
             return json.loads((self.base / path / f"{stem}.json").read_text(encoding="utf-8-sig"))
         except (OSError, ValueError):
             return None
+
+    def discover(self) -> list[dict]:
+        """Every folder under the root that holds lecture JSON, for --list."""
+        found: dict[str, dict] = {}
+        for f in sorted(self.base.rglob("*.json")):
+            if f.name.endswith(TEACH_SUFFIX):
+                continue
+            try:
+                data = json.loads(f.read_text(encoding="utf-8-sig"))
+            except (OSError, ValueError):
+                continue
+            if not is_lecture(data):
+                continue
+            rel = f.parent.relative_to(self.base).as_posix()
+            row = found.setdefault(rel, {"path": rel, "lectures": 0, "players": 0})
+            row["lectures"] += 1
+            row["players"] += (f.parent / f"{f.stem}.viewer.html").is_file()
+        for row in found.values():
+            hub = self.base / row["path"] / "index.html"
+            m = re.search(r"<title>([^<]+)", hub.read_text(encoding="utf-8", errors="replace")) if hub.is_file() else None
+            row["title"] = html.unescape(m.group(1)).strip() if m else Path(row["path"]).name
+        return list(found.values())
 
     def exists(self, path: str, name: str) -> bool:
         return (self.base / path / name).is_file()
@@ -90,14 +113,34 @@ def is_lecture(data) -> bool:
     return isinstance(data, dict) and bool(data.get("segments")) and "title" in data
 
 
-def load_course(source, course: dict) -> dict:
+def is_teach(data) -> bool:
+    return isinstance(data, dict) and isinstance(data.get("sections"), list)
+
+
+def load_teach(source, teach_dir, path: str, stem: str):
+    """The reader-first rewrite of a lecture, if one was written: `<stem>.teach.json`
+    in --teach (same folder layout as the course root) or next to the lecture JSON."""
+    if teach_dir:
+        local = Path(teach_dir) / path / f"{stem}{TEACH_SUFFIX}"
+        if local.is_file():
+            try:
+                data = json.loads(local.read_text(encoding="utf-8-sig"))
+            except ValueError:
+                data = None
+            return data if is_teach(data) else None
+    data = source.read_json(path, f"{stem}.teach")
+    return data if is_teach(data) else None
+
+
+def load_course(source, course: dict, teach_dir=None) -> dict:
     lectures = []
     for stem in source.stems(course["path"]):
         data = source.read_json(course["path"], stem)
         if not is_lecture(data):
             continue
         has = {ext: source.exists(course["path"], f"{stem}.{ext}") for ext in ("viewer.html", "pdf", "mp4")}
-        lectures.append({"stem": stem, "data": data, "has": has})
+        lectures.append({"stem": stem, "data": data, "has": has,
+                         "teach": load_teach(source, teach_dir, course["path"], stem)})
     return dict(course, lectures=lectures)
 
 
@@ -142,7 +185,13 @@ def play_link(lec: dict, course: dict, media_base: str, sec=None, label: str | N
     return f'<a class="play" href="{E(url)}">{E(label or "▶")}</a>'
 
 
-def page(title: str, body: str, root: str, site_title: str) -> str:
+def rich(text: str) -> str:
+    """Escape, then allow **bold** — the only inline markup teach files use."""
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", E(str(text)))
+
+
+def page(title: str, body: str, root: str, site_title: str, script: str = "") -> str:
+    tail = f'<script src="{root}{script}"></script>' if script else ""
     return f"""<!DOCTYPE html>
 <html lang="zh-Hant-TW"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
@@ -151,7 +200,7 @@ def page(title: str, body: str, root: str, site_title: str) -> str:
 <body><header class="top"><a class="brand" href="{root}index.html">{E(site_title)}</a></header>
 <main>{body}</main>
 <footer>課程內容版權屬各講者與主辦單位。本站筆記由 AI 依字幕與講義整理，可能有誤，請以原始課程為準。</footer>
-</body></html>
+{tail}</body></html>
 """
 
 
@@ -159,64 +208,150 @@ def lecture_file(index: int) -> str:
     return f"{index:02d}.html"
 
 
-def render_lecture(course: dict, lec: dict, index: int, cfg: dict) -> str:
+def figure(course: dict, mb: str, frame: str | None, caption: str = "") -> str:
+    if not frame:
+        return ""
+    src = media_url(mb, course["path"], frame)
+    cap = f"<figcaption>{rich(caption)}</figcaption>" if caption else ""
+    return f'<figure><a href="{E(src)}"><img src="{E(src)}" loading="lazy" alt="{E(caption or "投影片")}"></a>{cap}</figure>'
+
+
+def render_block(block: dict) -> str:
+    kind = block.get("type")
+    if kind == "p":
+        return f"<p>{rich(block.get('text', ''))}</p>"
+    if kind in ("list", "steps"):
+        tag = "ol" if kind == "steps" else "ul"
+        return f"<{tag}>" + "".join(f"<li>{rich(i)}</li>" for i in block.get("items", [])) + f"</{tag}>"
+    if kind == "table":
+        head = "".join(f"<th>{rich(c)}</th>" for c in block.get("head", []))
+        rows = "".join("<tr>" + "".join(f"<td>{rich(c)}</td>" for c in row) + "</tr>" for row in block.get("rows", []))
+        note = f'<p class="tnote">{rich(block["note"])}</p>' if block.get("note") else ""
+        return f'<div class="tw"><table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>{note}'
+    if kind == "callout":
+        label = {"pitfall": "容易錯", "tip": "記法", "note": "注意"}.get(block.get("kind"), "注意")
+        return f'<aside class="co {E(block.get("kind", "note"))}"><strong>{label}</strong>{rich(block.get("text", ""))}</aside>'
+    return ""
+
+
+def quiz_items(lec: dict) -> list[dict]:
+    """Questions for the practice tab: the teach file's own, else one per segment."""
+    teach = lec.get("teach") or {}
+    if teach.get("quiz"):
+        return [{"q": q.get("q", ""), "a": q.get("a", ""), "t": q.get("t")} for q in teach["quiz"]]
+    return [{"q": s["question"].get("q", ""), "a": s["question"].get("a", ""), "t": s["question"].get("answer_sec"),
+             "seg": s["index"]} for s in lec["data"].get("segments", []) if s.get("question")]
+
+
+def render_teach(course: dict, lec: dict, cfg: dict) -> str:
+    t, mb = lec["teach"], cfg["media_base"]
+    out = []
+    hook = t.get("hook")
+    if hook:
+        out.append('<section class="card ask"><h2>先想一題</h2>'
+                   f'<p>{rich(hook.get("q", ""))}</p><details><summary>看答案</summary>'
+                   f'<p>{rich(hook.get("a", ""))} {play_link(lec, course, mb, hook.get("t")) if hook.get("t") is not None else ""}</p>'
+                   '</details></section>')
+    if t.get("one_liner"):
+        out.append(f'<p class="one">{rich(t["one_liner"])}</p>')
+    secs = t.get("sections", [])
+    out.append('<ol class="toc">' + "".join(f'<li><a href="#t{i}">{rich(s.get("title", ""))}</a></li>'
+                                           for i, s in enumerate(secs, 1)) + "</ol>")
+    for i, s in enumerate(secs, 1):
+        link = play_link(lec, course, mb, s["t"]) if s.get("t") is not None else ""
+        part = [f'<section class="seg" id="t{i}"><h3>{i}｜{rich(s.get("title", ""))} {link}</h3>']
+        if s.get("lead"):
+            part.append(f'<p class="lead">{rich(s["lead"])}</p>')
+        part.extend(render_block(b) for b in s.get("blocks", []))
+        part.append(figure(course, mb, s.get("frame"), s.get("caption", "")))
+        part.append("</section>")
+        out.append("".join(part))
+    if t.get("source_note"):
+        out.append(f'<p class="note">{rich(t["source_note"])}</p>')
+    return "".join(out)
+
+
+def render_quick(lec: dict) -> str:
+    teach = lec.get("teach") or {}
+    lines = teach.get("quick") or lec["data"].get("takeaways_zh", [])
+    if not lines:
+        return '<p class="note">這堂課還沒有速讀重點。</p>'
+    return '<ul class="take">' + "".join(f"<li>{rich(x)}</li>" for x in lines) + "</ul>"
+
+
+def render_quiz(course: dict, lec: dict, cfg: dict) -> str:
+    items = quiz_items(lec)
+    if not items:
+        return '<p class="note">這堂課還沒有題目。</p>'
+    out = [f'<p class="progress" data-total="{len(items)}">共 {len(items)} 題。先自己答，再看答案，然後標記會不會。</p>']
+    for n, q in enumerate(items, 1):
+        link = play_link(lec, course, cfg["media_base"], q["t"]) if q.get("t") is not None else ""
+        out.append(f'<div class="qcard" data-q="{n}"><p class="qq"><span class="no">{n}</span>{rich(q["q"])}</p>'
+                   f'<details><summary>看答案</summary><p>{rich(q["a"])} {link}</p>'
+                   '<p class="mark"><button type="button" data-mark="ok">會了</button>'
+                   '<button type="button" data-mark="again">再看一次</button></p></details></div>')
+    return "".join(out)
+
+
+def render_outline(course: dict, lec: dict, cfg: dict) -> str:
     d, mb = lec["data"], cfg["media_base"]
     segs = d.get("segments", [])
-    out = [f'<nav class="crumbs"><a href="../../index.html">首頁</a> ／ <a href="index.html">{E(course["title"])}</a></nav>',
-           f'<h1>{E(d["title"])}</h1>',
-           f'<p class="stat">{minutes(d.get("duration_sec"))} 分　·　{len(segs)} 段</p>']
-    actions = []
-    watch = play_link(lec, course, mb, label="播放原始課程")
-    if watch:
-        actions.append(watch.replace('class="play"', 'class="btn primary"'))
-    else:
-        actions.append('<span class="btn off">播放頁尚未生成</span>')
-    if lec["has"]["pdf"]:
-        actions.append(f'<a class="btn" href="{E(media_url(mb, course["path"], lec["stem"] + ".pdf"))}">講義 PDF</a>')
-    out.append(f'<p class="actions">{"".join(actions)}</p>')
-
-    first_q = next((s.get("question") for s in segs if s.get("question")), None)
-    if first_q:
-        out.append('<section class="card ask"><h2>先想一題</h2>'
-                   f'<p>{E(first_q.get("q", ""))}</p><details><summary>看答案</summary>'
-                   f'<p>{E(first_q.get("a", ""))} {play_link(lec, course, mb, first_q.get("answer_sec"))}</p></details></section>')
-
-    if d.get("takeaways_zh"):
-        items = "".join(f"<li>{E(t)}</li>" for t in d["takeaways_zh"])
-        out.append(f'<section><h2>重點速讀</h2><ul class="take">{items}</ul></section>')
+    out = []
     if d.get("overall_summary_zh"):
-        out.append(f'<section><h2>全片摘要</h2><p>{E(d["overall_summary_zh"])}</p></section>')
-
-    toc = "".join(f'<li><a href="#s{s["index"]}">{E(s["title"])}</a> <span class="t">{fmt_time(s.get("start_sec"))}</span></li>'
-                  for s in segs)
-    out.append(f'<section><h2>段落題綱</h2><ol class="toc">{toc}</ol></section>')
-
+        out.append(f'<p>{E(d["overall_summary_zh"])}</p>')
+    out.append('<ol class="toc">' + "".join(
+        f'<li><a href="#s{s["index"]}">{E(s["title"])}</a> <span class="t">{fmt_time(s.get("start_sec"))}</span></li>'
+        for s in segs) + "</ol>")
     for s in segs:
         part = [f'<section class="seg" id="s{s["index"]}"><h3>{s["index"]}｜{E(s["title"])} '
                 f'{play_link(lec, course, mb, s.get("start_sec"))}</h3>']
         if s.get("summary_zh"):
             part.append(f'<p>{E(s["summary_zh"])}</p>')
+        part.append(figure(course, mb, s.get("frame")))
         bullets = [bullet_text(b) for b in s.get("bullets_zh", [])]
         if bullets:
             part.append("<ul>" + "".join(
                 f"<li>{E(text)} {play_link(lec, course, mb, t) if t is not None else ''}</li>" for text, t in bullets) + "</ul>")
-        q = s.get("question")
-        if q:
-            part.append(f'<details class="q"><summary>自測：{E(q.get("q", ""))}</summary>'
-                        f'<p>{E(q.get("a", ""))} {play_link(lec, course, mb, q.get("answer_sec"))}</p></details>')
         part.append("</section>")
         out.append("".join(part))
-
     cross = [q.get("text", "") if isinstance(q, dict) else str(q) for q in d.get("questions_zh", [])]
     if cross:
-        out.append('<section><h2>跨段思考題</h2><ul>' + "".join(f"<li>{E(t)}</li>" for t in cross) + "</ul></section>")
-
+        out.append('<section><h3>跨段思考題</h3><ul>' + "".join(f"<li>{E(x)}</li>" for x in cross) + "</ul></section>")
     unverified = len(d.get("unverified_terms", []))
-    note = "本頁由 AI 依字幕與講義文字整理。"
+    note = "題綱由 AI 依字幕與講義文字整理。"
     if unverified:
         note += f"有 {unverified} 個名詞未能確認拼寫。"
     out.append(f'<p class="note">{note}</p>')
-    return page(d["title"], "".join(out), "../../", cfg["site_title"])
+    return "".join(out)
+
+
+def render_lecture(course: dict, lec: dict, index: int, cfg: dict) -> str:
+    d, mb = lec["data"], cfg["media_base"]
+    out = [f'<nav class="crumbs"><a href="../../index.html">首頁</a> ／ <a href="index.html">{E(course["title"])}</a></nav>',
+           f'<h1>{E(d["title"])}</h1>',
+           f'<p class="stat">{minutes(d.get("duration_sec"))} 分　·　{len(d.get("segments", []))} 段</p>']
+    actions = []
+    watch = play_link(lec, course, mb, label="播放原始課程")
+    actions.append(watch.replace('class="play"', 'class="btn primary"') if watch
+                   else '<span class="btn off">播放頁尚未生成</span>')
+    if lec["has"]["pdf"]:
+        actions.append(f'<a class="btn" href="{E(media_url(mb, course["path"], lec["stem"] + ".pdf"))}">講義 PDF</a>')
+    out.append(f'<p class="actions">{"".join(actions)}</p>')
+
+    tabs = []
+    if lec.get("teach"):
+        tabs.append(("teach", "教學版", render_teach(course, lec, cfg)))
+    tabs += [("quick", "速讀", render_quick(lec)),
+             ("quiz", "練題", render_quiz(course, lec, cfg)),
+             ("outline", "課程題綱", render_outline(course, lec, cfg))]
+    if not lec.get("teach"):
+        tabs.insert(0, tabs.pop(2))          # no rewrite yet: the lecture outline leads
+    out.append('<div class="tabs" role="tablist">' + "".join(
+        f'<button type="button" role="tab" data-tab="{k}">{E(label)}</button>' for k, label, _ in tabs) + "</div>")
+    for k, label, body in tabs:
+        out.append(f'<section class="panel" id="tab-{k}" data-panel="{k}"><h2>{E(label)}</h2>{body}</section>')
+    key = f'{course["id"]}/{lecture_file(index)}'
+    return page(d["title"], f'<div data-lecture="{E(key)}">{"".join(out)}</div>', "../../", cfg["site_title"], "lecture.js")
 
 
 def render_course(course: dict, cfg: dict) -> str:
@@ -229,10 +364,17 @@ def render_course(course: dict, cfg: dict) -> str:
         out.append('<p class="note">這門課還沒有筆記資料。</p>')
     for i, lec in enumerate(lecs, 1):
         d = lec["data"]
-        out.append(f'<a class="row" href="{lecture_file(i)}"><span class="no">{i:02d}</span><span>'
-                   f'<strong>{E(d["title"])}</strong><br><span class="sum">{E((d.get("overall_summary_zh") or "")[:120])}…</span><br>'
-                   f'<span class="stat">{minutes(d.get("duration_sec"))} 分　·　{len(d.get("segments", []))} 段'
-                   f'{"" if lec["has"]["viewer.html"] else "　·　播放頁尚未生成"}</span></span></a>')
+        segs = d.get("segments", [])
+        frame = next((f for s in segs for f in (s.get("frames") or [s.get("frame")]) if f), None)
+        thumb = f'<img src="{E(media_url(cfg["media_base"], course["path"], frame))}" loading="lazy" alt="">' if frame else ""
+        hook = ((lec.get("teach") or {}).get("hook") or {}).get("q") or next(
+            (s["question"].get("q", "") for s in segs if s.get("question")), "")
+        tags = ('<span class="tag">教學版</span>' if lec.get("teach") else "") + (
+            "" if lec["has"]["viewer.html"] else '<span class="tag off">播放頁尚未生成</span>')
+        out.append(f'<a class="lec" href="{lecture_file(i)}">{thumb}<span>'
+                   f'<strong>{i:02d}　{E(d["title"])}</strong>'
+                   f'<span class="sum">{E(hook)}</span>'
+                   f'<span class="stat">{minutes(d.get("duration_sec"))} 分　·　{len(segs)} 段 {tags}</span></span></a>')
     return page(course["title"], "".join(out), "../../", cfg["site_title"])
 
 
@@ -255,7 +397,8 @@ def render_home(courses: list[dict], cfg: dict) -> str:
     n_lec = sum(len(c["lectures"]) for c in courses)
     out = [f'<h1>{E(cfg["site_title"])}</h1><p class="lede">{E(cfg.get("site_tagline", ""))}</p>',
            f'<p class="stat">{len(courses)} 門課　·　{n_lec} 堂</p>',
-           '<input id="q" type="search" placeholder="搜尋課程、段落題綱、重點、自測題" autocomplete="off"><div id="results"></div>']
+           '<input id="q" type="search" placeholder="搜尋課程、段落題綱、重點、自測題" autocomplete="off"><div id="results"></div>',
+           '<section id="review" hidden><h2>待複習</h2><p class="note">你在練題時標記「再看一次」的題目。</p><div id="review-list"></div></section>']
     series: dict[str, list[dict]] = {}
     for c in courses:
         series.setdefault(c["series"], []).append(c)
@@ -273,10 +416,10 @@ def render_home(courses: list[dict], cfg: dict) -> str:
 
 # ---------- build ----------
 
-def build(cfg: dict, source, out_dir: Path) -> dict:
-    courses = [load_course(source, c) for c in cfg["courses"]]
+def build(cfg: dict, source, out_dir: Path, teach_dir=None) -> dict:
+    courses = [load_course(source, c, teach_dir) for c in cfg["courses"]]
     out_dir.mkdir(parents=True, exist_ok=True)
-    for name in ("site.css", "search.js"):
+    for name in ("site.css", "search.js", "lecture.js"):
         (out_dir / name).write_text((ROOT / "assets" / name).read_text(encoding="utf-8"), encoding="utf-8")
     (out_dir / "index.html").write_text(render_home(courses, cfg), encoding="utf-8")
     for c in courses:
@@ -288,14 +431,45 @@ def build(cfg: dict, source, out_dir: Path) -> dict:
     return {c["id"]: len(c["lectures"]) for c in courses}
 
 
+def list_courses(cfg: dict, source) -> int:
+    """Print every folder that holds lecture JSON, and a courses.json entry for each one not yet listed."""
+    if not hasattr(source, "discover"):
+        print("--list needs a folder path as --source (a URL cannot be browsed).")
+        return 2
+    known = {c["path"] for c in cfg["courses"]}
+    new = []
+    for row in source.discover():
+        state = "已登記" if row["path"] in known else "未登記"
+        print(f'{state}  {row["path"]}  {row["lectures"]} 堂，播放頁 {row["players"]}/{row["lectures"]}  {row["title"]}')
+        if row["path"] not in known:
+            year = re.search(r"(19|20)\d\d", row["path"])
+            new.append({"id": re.sub(r"[^a-z0-9]+", "-", row["path"].lower()).strip("-"),
+                        "series": "", "year": int(year.group(0)) if year else 0,
+                        "title": row["title"], "path": row["path"]})
+    if new:
+        print("\n把下面各筆填上 series 後，加進 courses.json 的 courses：")
+        print(json.dumps(new, ensure_ascii=False, indent=2))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--source", required=True, help="course root: a folder path or an http(s) URL")
-    ap.add_argument("--out", required=True, help="output folder for the built site")
+    ap.add_argument("--out", help="output folder for the built site")
     ap.add_argument("--config", default=str(ROOT / "courses.json"))
+    ap.add_argument("--teach", help="folder of <path>/<stem>.teach.json rewrites (default: next to the lecture JSON)")
+    ap.add_argument("--media-base", help="override media_base from the config (URL root of the course folders)")
+    ap.add_argument("--list", action="store_true", help="list course folders under --source and exit")
     args = ap.parse_args(argv)
     cfg = json.loads(Path(args.config).read_text(encoding="utf-8"))
-    counts = build(cfg, open_source(args.source), Path(args.out))
+    source = open_source(args.source)
+    if args.list:
+        return list_courses(cfg, source)
+    if not args.out:
+        ap.error("--out is required unless --list is given")
+    if args.media_base:
+        cfg["media_base"] = args.media_base
+    counts = build(cfg, source, Path(args.out), args.teach)
     for cid, n in counts.items():
         print(f"{cid}: {n} lectures" + ("" if n else "  (no lecture JSON found)"))
     return 0 if any(counts.values()) else 1

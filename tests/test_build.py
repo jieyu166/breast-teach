@@ -46,6 +46,8 @@ class BuildTest(unittest.TestCase):
         self.assertIn("#t=90", page)
         self.assertNotIn("講義 PDF", page)
         self.assertIn("跨段題", page)
+        self.assertNotIn('data-tab="teach"', page)
+        self.assertLess(page.index('data-tab="outline"'), page.index('data-tab="quick"'))
         self.assertIn("還沒有筆記資料", (self.out / "c" / "2025-empty" / "index.html").read_text(encoding="utf-8"))
 
     def test_falls_back_to_video_when_no_player_page(self):
@@ -63,6 +65,44 @@ class BuildTest(unittest.TestCase):
         build.build(CFG, build.open_source(str(self.src)), self.out)
         home = (self.out / "index.html").read_text(encoding="utf-8")
         self.assertEqual(home.count("</script>"), 2)
+
+    def test_teach_file_leads_the_page_and_is_not_listed_as_a_lecture(self):
+        teach = {"hook": {"q": "先想？", "a": "**答**", "t": 30}, "quick": ["一行"],
+                 "sections": [{"title": "表", "t": 75, "frame": "frames/a b.png", "blocks": [
+                     {"type": "table", "head": ["情境", "做法"], "rows": [["cN0 <x>", "SLNB"]]},
+                     {"type": "callout", "kind": "pitfall", "text": "小心"},
+                     {"type": "steps", "items": ["一", "二"]}]}]}
+        (self.src / "2026" / "X y" / "01-demo.teach.json").write_text(json.dumps(teach), encoding="utf-8")
+        counts = build.build(CFG, build.open_source(str(self.src)), self.out)
+        self.assertEqual(counts["2026-x"], 1)
+        page = (self.out / "c" / "2026-x" / "01.html").read_text(encoding="utf-8")
+        self.assertLess(page.index('data-tab="teach"'), page.index('data-tab="outline"'))
+        self.assertIn("<strong>答</strong>", page)
+        self.assertIn("<td>cN0 &lt;x&gt;</td>", page)
+        self.assertIn('class="co pitfall"', page)
+        self.assertIn("<ol><li>一</li>", page)
+        self.assertIn("/courses/Breast/2026/X%20y/frames/a%20b.png", page)
+        self.assertIn("<li>一行</li>", page)
+        self.assertIn("教學版", (self.out / "c" / "2026-x" / "index.html").read_text(encoding="utf-8"))
+
+    def test_teach_folder_overrides_and_bad_teach_file_is_ignored(self):
+        (self.src / "2026" / "X y" / "01-demo.teach.json").write_text("{not json", encoding="utf-8")
+        build.build(CFG, build.open_source(str(self.src)), self.out)
+        self.assertNotIn('data-tab="teach"', (self.out / "c" / "2026-x" / "01.html").read_text(encoding="utf-8"))
+        extra = Path(self.tmp.name) / "teach" / "2026" / "X y"
+        extra.mkdir(parents=True)
+        (extra / "01-demo.teach.json").write_text(json.dumps({"sections": [{"title": "外部"}]}), encoding="utf-8")
+        build.build(CFG, build.open_source(str(self.src)), self.out, str(Path(self.tmp.name) / "teach"))
+        self.assertIn("外部", (self.out / "c" / "2026-x" / "01.html").read_text(encoding="utf-8"))
+
+    def test_list_reports_unregistered_folders(self):
+        other = self.src / "2025" / "Br2"
+        other.mkdir(parents=True)
+        (other / "01-demo.json").write_text(json.dumps(LECTURE), encoding="utf-8")
+        (other / "index.html").write_text("<title>2025 課 &amp; 二</title>", encoding="utf-8")
+        rows = {r["path"]: r for r in build.open_source(str(self.src)).discover()}
+        self.assertEqual(rows["2026/X y"]["players"], 1)
+        self.assertEqual(rows["2025/Br2"], {"path": "2025/Br2", "lectures": 1, "players": 0, "title": "2025 課 & 二"})
 
     def test_time_format(self):
         self.assertEqual(build.fmt_time(75), "01:15")

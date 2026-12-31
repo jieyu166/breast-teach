@@ -18,4 +18,19 @@
         '<span class="l">' + esc(r.l) + '</span></a>';
     }).join('') : '<p class="note">沒有符合的結果</p>';
   });
+
+  // Questions the reader marked "再看一次" in any lecture's practice tab.
+  var titles = {};
+  idx.forEach(function (r) { if (r.k === '課程') titles[r.h] = r.l; });
+  var rows = [];
+  Object.keys(titles).forEach(function (href) {
+    var marks = {};
+    try { marks = JSON.parse(localStorage.getItem('breast-teach:' + href.replace(/^c\//, '')) || '{}'); } catch (e) { return; }
+    var again = Object.keys(marks).filter(function (k) { return marks[k] === 'again'; }).length;
+    if (again) rows.push('<a class="row" href="' + esc(href) + '#tab-quiz"><span class="no">' + again + ' 題</span><span>' + esc(titles[href]) + '</span></a>');
+  });
+  if (rows.length) {
+    document.getElementById('review-list').innerHTML = rows.join('');
+    document.getElementById('review').hidden = false;
+  }
 })();

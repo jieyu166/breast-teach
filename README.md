@@ -1,6 +1,6 @@
 # breast-teach
 
-乳房醫學教學網的產生器。讀取課程資料夾裡 lecture2notes 產生的 JSON，建出靜態網站：首頁（依系列與年份列課程、可搜尋題綱）、課程頁、各堂課的介紹頁（先想一題、重點速讀、段落題綱、自測題），時間碼連回原始課程的播放頁。
+乳房醫學教學網的產生器。讀取課程資料夾裡 lecture2notes 產生的 JSON，建出靜態網站：首頁（依系列與年份列課程、可搜尋題綱）、課程頁、各堂課的頁面（教學版、速讀、練題、課程題綱），時間碼連回原始課程的播放頁。
 
 這個 repo 只放產生器與課程清單。課程內容在建置時才從課程資料夾讀取並寫到輸出資料夾，不會進版本庫。
 
@@ -22,7 +22,13 @@ python build.py --source https://jieyu166.synology.me/courses/Breast --out dist
 
 ## 新增課程
 
-在 `courses.json` 的 `courses` 加一筆：
+先讓產生器列出課程根目錄下所有含 lecture2notes JSON 的資料夾（需用資料夾路徑，網址無法瀏覽）：
+
+```bash
+python build.py --source "\\jieyu-nas\web\courses\Breast" --list
+```
+
+它會標出每個資料夾是否已登記、有幾堂、幾堂已有播放頁，並印出未登記資料夾的 `courses.json` 項目。把 `series` 填好後貼進 `courses.json` 的 `courses`，再重建。
 
 | 欄位 | 說明 |
 | --- | --- |
@@ -32,9 +38,50 @@ python build.py --source https://jieyu166.synology.me/courses/Breast --out dist
 | `title` | 課程名稱 |
 | `path` | 課程資料夾相對於 `--source` 的路徑，例如 `2026/Br1` |
 
-`media_base` 是網站上連到影片、講義與播放頁的根路徑（預設 `/courses/Breast`，與網站放在同一台 NAS）。
+`media_base` 是網站上連到影片、講義、投影片圖與播放頁的根路徑（預設 `/courses/Breast`，與網站放在同一台 NAS）；建置時可用 `--media-base` 覆寫。
 
 資料夾裡還沒有播放頁（`<檔名>.viewer.html`）的課，時間碼會改連到影片檔；兩者都沒有就不顯示連結。
+
+## 單堂課頁面
+
+每堂課有四個分頁：
+
+- **教學版**：重新編排過的講義（先想一題、一句話、對照表、步驟、容易錯的地方、投影片）。有教學版檔案時才出現，並排在最前面。
+- **速讀**：幾行關鍵重點。
+- **練題**：一題一卡，看答案後標記「會了」或「再看一次」；標記存在瀏覽器裡，首頁的「待複習」會列出還要再看的課。
+- **課程題綱**：lecture2notes 的原始整理，逐段附時間碼與投影片。
+
+## 教學版檔案
+
+教學版是每堂課另外寫的一個檔案 `<檔名>.teach.json`，放在課程資料夾裡、該堂課的 JSON 旁邊；也可以集中放在別處，建置時用 `--teach <資料夾>` 指定（資料夾結構與課程根目錄相同）。內容來自課程，不放進這個 repo。
+
+```json
+{
+  "hook": {"q": "先想一題", "a": "答案，可用 **粗體**", "t": 887},
+  "one_liner": "一句話講完這堂課",
+  "quick": ["速讀重點一", "速讀重點二"],
+  "sections": [
+    {
+      "title": "小節標題",
+      "t": 493,
+      "lead": "這一節的一句話",
+      "blocks": [
+        {"type": "p", "text": "一段說明"},
+        {"type": "list", "items": ["條列"]},
+        {"type": "steps", "items": ["步驟一", "步驟二"]},
+        {"type": "table", "head": ["情境", "做法"], "rows": [["cN0", "SLNB"]], "note": "表下註記"},
+        {"type": "callout", "kind": "pitfall", "text": "容易錯的地方"}
+      ],
+      "frame": "frames/某張投影片.png",
+      "caption": "圖說"
+    }
+  ],
+  "quiz": [{"q": "題目", "a": "答案", "t": 84}],
+  "source_note": "頁尾的來源說明"
+}
+```
+
+`t` 是影片秒數，會變成連回播放頁的時間碼；`callout` 的 `kind` 可為 `pitfall`、`tip`、`note`；`frame` 是相對於課程資料夾的投影片圖路徑。除了 `sections` 之外的欄位都可省略；沒有 `quiz` 時，練題用 lecture2notes 每段的自測題。
 
 ## 測試
 

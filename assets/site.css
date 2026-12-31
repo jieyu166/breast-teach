@@ -32,3 +32,35 @@ footer{max-width:46rem;margin:0 auto;padding:1rem 1.2rem 2.5rem;border-top:1px s
 #results a{display:block;padding:.5rem .2rem;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink);font-size:.93rem}
 #results .k{color:var(--accent);font-size:.8rem;margin-right:.5rem}
 #results .l{display:block;color:var(--soft);font-size:.8rem}
+.tabs{display:flex;gap:.3rem;margin:1.4rem 0 0;border-bottom:2px solid var(--accent);position:sticky;top:0;background:var(--paper);padding-top:.4rem;z-index:5}
+.tabs button{font:inherit;padding:.5rem .95rem;border:1px solid var(--line);border-bottom:0;border-radius:8px 8px 0 0;background:#fff;color:var(--soft);cursor:pointer;min-height:44px}
+.tabs button[aria-selected=true]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.tabbed .panel>h2{display:none}
+.panel[hidden]{display:none}
+.one{font-family:"Noto Serif TC","Songti TC",serif;font-size:1.15rem;border-left:4px solid var(--accent);padding:.2rem 0 .2rem .9rem;margin:1.2rem 0}
+.lead{font-weight:600}
+.tw{overflow-x:auto;margin:.8rem 0}
+table{border-collapse:collapse;width:100%;font-size:.93rem;background:#fff}
+th,td{border:1px solid var(--line);padding:.45rem .6rem;text-align:left;vertical-align:top}
+th{background:var(--wash);white-space:nowrap}
+.tnote{color:var(--soft);font-size:.85rem;margin:.2rem 0 .8rem}
+.co{display:block;border-radius:8px;padding:.65rem .9rem;margin:.9rem 0;background:#fff;border:1px solid var(--line);border-left:4px solid var(--soft)}
+.co strong{display:block;font-size:.82rem;letter-spacing:.05em;color:var(--soft)}
+.co.pitfall{border-left-color:#b4532a;background:#fdf5ef}.co.pitfall strong{color:#b4532a}
+.co.tip{border-left-color:#2f6f5e;background:#f1f7f4}.co.tip strong{color:#2f6f5e}
+figure{margin:.9rem 0}figure img{max-width:100%;height:auto;border:1px solid var(--line);border-radius:6px;display:block}
+figcaption{color:var(--soft);font-size:.85rem;margin-top:.3rem}
+.qcard{background:#fff;border:1px solid var(--line);border-radius:10px;padding:.8rem 1rem;margin:.8rem 0}
+.qcard[data-state=ok]{border-left:4px solid #2f6f5e}.qcard[data-state=again]{border-left:4px solid #b4532a}
+.qq{margin:0 0 .3rem}.qq .no{display:inline-block;min-width:1.6rem;color:var(--accent);font-weight:700}
+.mark{display:flex;gap:.6rem}
+.mark button{font:inherit;padding:.4rem .9rem;border:1px solid var(--accent);border-radius:8px;background:#fff;color:var(--accent);cursor:pointer;min-height:44px}
+.progress{color:var(--soft);font-size:.9rem}
+.lec{display:grid;grid-template-columns:9rem 1fr;gap:.9rem;padding:.9rem .2rem;border-bottom:1px solid var(--line);text-decoration:none;color:var(--ink);align-items:start}
+.lec:hover{background:#fff}
+.lec img{width:100%;aspect-ratio:16/9;object-fit:cover;border:1px solid var(--line);border-radius:6px}
+.lec span>*{display:block}.lec .stat *{display:inline}
+.tag{display:inline-block;font-size:.75rem;border:1px solid var(--accent);color:var(--accent);border-radius:999px;padding:0 .5rem;margin-left:.4rem}
+.tag.off{border-color:var(--line);color:var(--soft)}
+@media (max-width:520px){.lec{grid-template-columns:5.5rem 1fr}.tabs button{padding:.5rem .6rem;font-size:.92rem}}
+.seg,.panel{scroll-margin-top:4.5rem}
