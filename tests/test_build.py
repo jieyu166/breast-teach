@@ -1,0 +1,73 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import build  # noqa: E402
+
+LECTURE = {
+    "schema_version": "2.1", "stem": "01-demo", "title": "示範課 <b>", "duration_sec": 600,
+    "overall_summary_zh": "摘要", "takeaways_zh": ["重點一"],
+    "segments": [{
+        "index": 1, "start_sec": 0, "end_sec": 600, "title": "第一段", "summary_zh": "段摘要",
+        "bullets_zh": [{"text": "條列", "t": 75}, {"text": "無時間", "t": None}],
+        "question": {"q": "問題？", "a": "答案", "answer_sec": 90},
+    }],
+    "questions_zh": [{"text": "跨段題", "segments": [1]}],
+}
+CFG = {"site_title": "測試站", "media_base": "/courses/Breast",
+       "courses": [{"id": "2026-x", "series": "系列", "year": 2026, "title": "課", "path": "2026/X y"},
+                   {"id": "2025-empty", "series": "系列", "year": 2025, "title": "空", "path": "2025/none"}]}
+
+
+class BuildTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        root = Path(self.tmp.name)
+        self.src, self.out = root / "src", root / "out"
+        folder = self.src / "2026" / "X y"
+        folder.mkdir(parents=True)
+        (folder / "01-demo.json").write_text(json.dumps(LECTURE), encoding="utf-8")
+        (folder / "01-demo.viewer.html").write_text("", encoding="utf-8")
+        (folder / "notes.json").write_text('{"not": "a lecture"}', encoding="utf-8")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_builds_pages_and_skips_non_lecture_json(self):
+        counts = build.build(CFG, build.open_source(str(self.src)), self.out)
+        self.assertEqual(counts, {"2026-x": 1, "2025-empty": 0})
+        page = (self.out / "c" / "2026-x" / "01.html").read_text(encoding="utf-8")
+        self.assertIn("示範課 &lt;b&gt;", page)
+        self.assertNotIn("<b>", page)
+        self.assertIn('href="/courses/Breast/2026/X%20y/01-demo.viewer.html#t=75"', page)
+        self.assertIn("#t=90", page)
+        self.assertNotIn("講義 PDF", page)
+        self.assertIn("跨段題", page)
+        self.assertIn("還沒有筆記資料", (self.out / "c" / "2025-empty" / "index.html").read_text(encoding="utf-8"))
+
+    def test_falls_back_to_video_when_no_player_page(self):
+        folder = self.src / "2026" / "X y"
+        (folder / "01-demo.viewer.html").unlink()
+        (folder / "01-demo.mp4").write_text("", encoding="utf-8")
+        build.build(CFG, build.open_source(str(self.src)), self.out)
+        page = (self.out / "c" / "2026-x" / "01.html").read_text(encoding="utf-8")
+        self.assertIn("01-demo.mp4#t=75", page)
+        self.assertIn("播放頁尚未生成", (self.out / "c" / "2026-x" / "index.html").read_text(encoding="utf-8"))
+
+    def test_search_index_is_safe_to_embed(self):
+        lec = dict(LECTURE, title="x</script>")
+        (self.src / "2026" / "X y" / "01-demo.json").write_text(json.dumps(lec), encoding="utf-8")
+        build.build(CFG, build.open_source(str(self.src)), self.out)
+        home = (self.out / "index.html").read_text(encoding="utf-8")
+        self.assertEqual(home.count("</script>"), 2)
+
+    def test_time_format(self):
+        self.assertEqual(build.fmt_time(75), "01:15")
+        self.assertEqual(build.fmt_time(3725), "1:02:05")
+
+
+if __name__ == "__main__":
+    unittest.main()

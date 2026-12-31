@@ -1,0 +1,14 @@
+{
+  "site_title": "乳房醫學教學網",
+  "site_tagline": "各堂課的重點、題綱與自測題；點時間碼回到原始課程影片。",
+  "media_base": "/courses/Breast",
+  "courses": [
+    {
+      "id": "2026-br1",
+      "series": "乳房醫學新知",
+      "year": 2026,
+      "title": "2026 乳房醫學線上研討會(1)",
+      "path": "2026/Br1"
+    }
+  ]
+}
