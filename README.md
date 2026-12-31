@@ -81,6 +81,8 @@ python build.py --source "\\jieyu-nas\web\courses\Breast" --list
 }
 ```
 
+怎麼寫見 [教學版寫作規格](docs/teach-authoring.md)；寫完用 `python check_teach.py <檔案> --lecture <課程 JSON>` 檢查格式。
+
 `t` 是影片秒數，會變成連回播放頁的時間碼；`callout` 的 `kind` 可為 `pitfall`、`tip`、`note`；`frame` 是相對於課程資料夾的投影片圖路徑。除了 `sections` 之外的欄位都可省略；沒有 `quiz` 時，練題用 lecture2notes 每段的自測題。
 
 ## 測試
