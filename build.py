@@ -365,7 +365,7 @@ def render_course(course: dict, cfg: dict) -> str:
     for i, lec in enumerate(lecs, 1):
         d = lec["data"]
         segs = d.get("segments", [])
-        frame = next((f for s in segs for f in (s.get("frames") or [s.get("frame")]) if f), None)
+        frame = next((f for s in segs for f in [s.get("frame"), *(s.get("frames") or [])] if f), None)
         thumb = f'<img src="{E(media_url(cfg["media_base"], course["path"], frame))}" loading="lazy" alt="">' if frame else ""
         hook = ((lec.get("teach") or {}).get("hook") or {}).get("q") or next(
             (s["question"].get("q", "") for s in segs if s.get("question")), "")
