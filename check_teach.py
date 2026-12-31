@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Check a <stem>.teach.json file's structure, and its times and frames against the lecture JSON.
+"""Check a <stem>.teach.json or <stem>.diff.json file's structure, and its times and frames
+against the lecture JSON.
 
     python check_teach.py lecture.teach.json --lecture lecture.json
+    python check_teach.py lecture.diff.json --lecture lecture.json --against older-lecture.json
 
 This only checks form. Whether the content is faithful to the source needs a reader.
 """
@@ -90,18 +92,84 @@ def check(teach: dict, lecture: dict | None = None) -> list[str]:
     return err
 
 
+DIFF_LISTS = {"added": ("text",), "removed": ("text",), "changed": ("old", "new"), "same": ("text",), "issues": ("text",)}
+
+
+def check_diff(diff: dict, new: dict | None = None, old: dict | None = None) -> list[str]:
+    """`new` is the lecture the file sits beside; `old` is the earlier lecture it is compared with."""
+    err: list[str] = []
+    limit = {"new": (new or {}).get("duration_sec"), "old": (old or {}).get("duration_sec")}
+
+    def time_ok(where: str, t, which: str) -> None:
+        if t is None:
+            return
+        if isinstance(t, bool) or not isinstance(t, (int, float)) or t < 0:
+            err.append(f"{where}: time must be a non-negative number")
+        elif limit[which] and t > limit[which]:
+            err.append(f"{where}: {t} is past the end of the {which} lecture ({limit[which]}s)")
+
+    if not str(diff.get("format", "")).startswith("diff-"):
+        err.append('format must be "diff-1"')
+    against = diff.get("against")
+    if not (isinstance(against, dict) and against.get("course") and against.get("stem")):
+        err.append("against needs course and stem")
+    elif old and old.get("stem") and old["stem"] != against["stem"]:
+        err.append(f'against.stem is {against["stem"]!r} but --against is {old["stem"]!r}')
+    for key in ("summary", "source_note"):
+        if not diff.get(key):
+            err.append(f"missing {key}")
+    if not any(diff.get(k) for k in ("added", "removed", "changed")):
+        err.append("nothing in added, removed or changed")
+    for name, required in DIFF_LISTS.items():
+        items = diff.get(name, [])
+        if not isinstance(items, list):
+            err.append(f"{name} must be a list")
+            continue
+        for i, it in enumerate(items, 1):
+            where = f"{name} {i}"
+            if not isinstance(it, dict):
+                err.append(f"{where}: must be an object")
+                continue
+            for field in required:
+                if not it.get(field):
+                    err.append(f"{where}: missing {field}")
+            if name == "issues":
+                if it.get("which") not in ("new", "old"):
+                    err.append(f'{where}: which must be "new" or "old"')
+                else:
+                    time_ok(where, it.get("t"), it["which"])
+            elif name in ("changed", "same"):
+                time_ok(f"{where} t", it.get("t"), "new")
+                time_ok(f"{where} old_t", it.get("old_t"), "old")
+            else:
+                time_ok(where, it.get("t"), "old" if name == "removed" else "new")
+    for text in texts(diff):
+        if text.count("**") % 2:
+            err.append(f"unbalanced ** in: {text[:40]}")
+        if "<" in text and ">" in text and any(tag in text for tag in ("<br", "<b>", "<p>", "</")):
+            err.append(f"HTML in text: {text[:40]}")
+    return err
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("teach")
-    ap.add_argument("--lecture", help="the lecture JSON the teach file was written from")
+    ap.add_argument("--lecture", help="the lecture JSON the file was written about")
+    ap.add_argument("--against", help="for a .diff.json: the earlier lecture JSON it is compared with")
     args = ap.parse_args(argv)
+
+    def read(path):
+        return json.loads(Path(path).read_text(encoding="utf-8-sig")) if path else None
+
     try:
-        teach = json.loads(Path(args.teach).read_text(encoding="utf-8-sig"))
-        lecture = json.loads(Path(args.lecture).read_text(encoding="utf-8-sig")) if args.lecture else None
+        teach, lecture, older = read(args.teach), read(args.lecture), read(args.against)
     except (OSError, ValueError) as exc:
         print(f"cannot read: {exc}")
         return 2
-    problems = check(teach, lecture)
+    if isinstance(teach, dict) and ("against" in teach or str(teach.get("format", "")).startswith("diff-")):
+        problems = check_diff(teach, lecture, older)
+    else:
+        problems = check(teach, lecture)
     print("\n".join(problems) or "OK")
     return 1 if problems else 0
 

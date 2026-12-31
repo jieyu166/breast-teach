@@ -44,11 +44,12 @@ python build.py --source "\\jieyu-nas\web\courses\Breast" --list
 
 ## 單堂課頁面
 
-每堂課有四個分頁：
+每堂課最多有五個分頁：
 
 - **教學版**：重新編排過的講義（先想一題、一句話、對照表、步驟、容易錯的地方、投影片）。有教學版檔案時才出現，並排在最前面。
 - **速讀**：幾行關鍵重點。
 - **練題**：一題一卡，看答案後標記「會了」或「再看一次」；標記存在瀏覽器裡，首頁的「待複習」會列出還要再看的課。
+- **跨年比較**：同一個主題在不同年份各有一堂課時，列出只有某一年有講的內容、兩年說法不同的地方，每一條連回各自的課程。有比較檔時才出現，兩堂課的頁面都會有。
 - **課程題綱**：lecture2notes 的原始整理，逐段附時間碼與投影片。
 
 ## 教學版檔案
@@ -89,4 +90,14 @@ python build.py --source "\\jieyu-nas\web\courses\Breast" --list
 
 ```bash
 python -m unittest discover -s tests
+```
+
+## 跨年比較
+
+替較新的那堂課寫一個 `<檔名>.diff.json`，和教學版放在同一個地方（課程資料夾裡，或 `--teach` 指定的資料夾）。檔案裡用 `against` 指出較舊那堂課所在的課程 `id` 與檔名；兩門課都要登記在 `courses.json`。
+
+怎麼寫見 [跨年比較寫作規格](docs/diff-authoring.md)；格式檢查：
+
+```bash
+python check_teach.py 新課.diff.json --lecture 新課.json --against 舊課.json
 ```

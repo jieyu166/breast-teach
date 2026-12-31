@@ -22,6 +22,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 TEACH_SUFFIX = ".teach.json"
+DIFF_SUFFIX = ".diff.json"
+SIDECARS = (TEACH_SUFFIX, DIFF_SUFFIX)     # written about a lecture; not lectures themselves
 
 
 # ---------- sources ----------
@@ -36,7 +38,7 @@ class DirSource:
         folder = self.base / path
         if not folder.is_dir():
             return []
-        return sorted(p.stem for p in folder.glob("*.json") if not p.name.endswith(TEACH_SUFFIX))
+        return sorted(p.stem for p in folder.glob("*.json") if not p.name.endswith(SIDECARS))
 
     def read_json(self, path: str, stem: str):
         try:
@@ -48,7 +50,7 @@ class DirSource:
         """Every folder under the root that holds lecture JSON, for --list."""
         found: dict[str, dict] = {}
         for f in sorted(self.base.rglob("*.json")):
-            if f.name.endswith(TEACH_SUFFIX):
+            if f.name.endswith(SIDECARS):
                 continue
             try:
                 data = json.loads(f.read_text(encoding="utf-8-sig"))
@@ -117,19 +119,35 @@ def is_teach(data) -> bool:
     return isinstance(data, dict) and isinstance(data.get("sections"), list)
 
 
-def load_teach(source, teach_dir, path: str, stem: str):
-    """The reader-first rewrite of a lecture, if one was written: `<stem>.teach.json`
-    in --teach (same folder layout as the course root) or next to the lecture JSON."""
+def is_diff(data) -> bool:
+    against = data.get("against") if isinstance(data, dict) else None
+    return (isinstance(against, dict) and bool(against.get("course")) and bool(against.get("stem"))
+            and str(data.get("format", "")).startswith("diff-"))
+
+
+def load_sidecar(source, teach_dir, path: str, stem: str, suffix: str, ok):
+    """A file written about a lecture (`<stem>.teach.json`, `<stem>.diff.json`), from
+    --teach (same folder layout as the course root) or next to the lecture JSON."""
     if teach_dir:
-        local = Path(teach_dir) / path / f"{stem}{TEACH_SUFFIX}"
+        local = Path(teach_dir) / path / f"{stem}{suffix}"
         if local.is_file():
             try:
                 data = json.loads(local.read_text(encoding="utf-8-sig"))
             except ValueError:
                 data = None
-            return data if is_teach(data) else None
-    data = source.read_json(path, f"{stem}.teach")
-    return data if is_teach(data) else None
+            return data if ok(data) else None
+    data = source.read_json(path, stem + suffix[:-len(".json")])
+    return data if ok(data) else None
+
+
+def load_teach(source, teach_dir, path: str, stem: str):
+    """The reader-first rewrite of a lecture, if one was written."""
+    return load_sidecar(source, teach_dir, path, stem, TEACH_SUFFIX, is_teach)
+
+
+def load_diff(source, teach_dir, path: str, stem: str):
+    """The comparison with an earlier year's lecture on the same topic, if one was written."""
+    return load_sidecar(source, teach_dir, path, stem, DIFF_SUFFIX, is_diff)
 
 
 def load_course(source, course: dict, teach_dir=None) -> dict:
@@ -140,8 +158,33 @@ def load_course(source, course: dict, teach_dir=None) -> dict:
             continue
         has = {ext: source.exists(course["path"], f"{stem}.{ext}") for ext in ("viewer.html", "pdf", "mp4")}
         lectures.append({"stem": stem, "data": data, "has": has,
-                         "teach": load_teach(source, teach_dir, course["path"], stem)})
+                         "teach": load_teach(source, teach_dir, course["path"], stem),
+                         "diff": load_diff(source, teach_dir, course["path"], stem), "compare": []})
     return dict(course, lectures=lectures)
+
+
+def link_diffs(courses: list[dict]) -> list[str]:
+    """Attach each comparison to both lectures it is about. Returns warnings for
+    comparisons whose older lecture is not on the site."""
+    by_id = {c["id"]: c for c in courses}
+    warnings = []
+    for c in courses:
+        for i, lec in enumerate(c["lectures"], 1):
+            diff = lec.get("diff")
+            if not diff:
+                continue
+            old_course = by_id.get(diff["against"]["course"])
+            found = next(((j, l) for j, l in enumerate((old_course or {}).get("lectures", []), 1)
+                          if l["stem"] == diff["against"]["stem"]), None)
+            if not found or found[1] is lec:
+                warnings.append(f'{c["id"]}/{lec["stem"]}: comparison target '
+                                f'{diff["against"]["course"]}/{diff["against"]["stem"]} not found')
+                continue
+            j, old = found
+            pair = {"diff": diff, "new": (c, lec, i), "old": (old_course, old, j)}
+            lec["compare"].append(pair)
+            old["compare"].append(pair)
+    return warnings
 
 
 def fmt_time(sec) -> str:
@@ -271,6 +314,71 @@ def render_teach(course: dict, lec: dict, cfg: dict) -> str:
     return "".join(out)
 
 
+def diff_item(text: str, refs: list[tuple], cfg: dict) -> str:
+    """One comparison line; refs are (course, lecture, seconds, page) it points back to."""
+    links = []
+    for course, lec, sec, pg in refs:
+        if sec is not None:
+            links.append(play_link(lec, course, cfg["media_base"], sec, f'▶ {course["year"]} {fmt_time(sec)}'))
+        if pg:
+            links.append(f'<span class="pg">{course["year"]} 講義 {E(str(pg))}</span>')
+    return f'{rich(text)} <span class="refs">{" ".join(x for x in links if x)}</span>'
+
+
+def render_diff(pair: dict, here: dict, cfg: dict) -> str:
+    """The same comparison is shown on both lectures' pages; `here` is the course being rendered."""
+    diff = pair["diff"]
+    (nc, nl, ni), (oc, ol, oi) = pair["new"], pair["old"]
+    other_c, other_l, other_i = (oc, ol, oi) if here is nc else (nc, nl, ni)
+    ny, oy = nc["year"], oc["year"]
+    groups = [("added", f"只有 {ny} 有講"), ("removed", f"只有 {oy} 有講"),
+              ("changed", "兩年說法不同"), ("same", "兩年一致"), ("issues", "來源本身的問題")]
+    count = {k: len(diff.get(k) or []) for k, _ in groups}
+    out = [f'<p class="note">和 <a href="../{E(other_c["id"])}/{lecture_file(other_i)}#tab-diff">'
+           f'{other_c["year"]}　{E(other_l["data"]["title"])}</a> 比較。兩堂課的講者與重點可能不同；'
+           '「只有某一年有講」不代表是新知或已過時。</p>',
+           '<p class="diffcount">' + "　·　".join(
+               f'<a href="#diff-{k}">{E(label)} <strong>{count[k]}</strong></a>' for k, label in groups if count[k]) + "</p>"]
+    if diff.get("summary"):
+        out.append(f'<p class="one">{rich(diff["summary"])}</p>')
+    sp = diff.get("speakers") or {}
+    if sp.get("new") or sp.get("old"):
+        out.append("<ul>" + "".join(f"<li><strong>{y}</strong>　{rich(sp[k])}</li>"
+                                    for k, y in (("new", ny), ("old", oy)) if sp.get(k)) + "</ul>")
+
+    for k, label in groups:
+        items = diff.get(k) or []
+        if not items:
+            continue
+        mark = "⚠ " if k == "issues" else ""
+        out.append(f'<section class="seg diff-{k}" id="diff-{k}"><h3>{mark}{E(label)}（{len(items)}）</h3>')
+        last_topic, open_list = object(), False
+        for it in items:
+            if it.get("topic") != last_topic:          # items on one theme sit under one small heading
+                last_topic = it.get("topic")
+                out.append(("</ul>" if open_list else "") + (f'<h4 class="topic">{E(last_topic)}</h4>' if last_topic else "")
+                           + '<ul class="difflist">')
+                open_list = True
+            if k == "changed":
+                body = (f'<div class="side"><span class="yr">{oy}</span>{diff_item(it.get("old", ""), [(oc, ol, it.get("old_t"), it.get("old_page"))], cfg)}</div>'
+                        f'<div class="side"><span class="yr">{ny}</span>{diff_item(it.get("new", ""), [(nc, nl, it.get("t"), it.get("page"))], cfg)}</div>')
+                if it.get("note"):
+                    body += f'<p class="tnote">{rich(it["note"])}</p>'
+            elif k == "same":
+                body = diff_item(it.get("text", ""), [(oc, ol, it.get("old_t"), it.get("old_page")),
+                                                      (nc, nl, it.get("t"), it.get("page"))], cfg)
+            else:
+                use_old = k == "removed" or (k == "issues" and it.get("which") == "old")
+                c, l = (oc, ol) if use_old else (nc, nl)
+                lead = f'<span class="yr">{c["year"]}</span>' if k == "issues" else ""
+                body = lead + diff_item(it.get("text", ""), [(c, l, it.get("t"), it.get("page"))], cfg)
+            out.append(f"<li>{body}</li>")
+        out.append("</ul></section>")
+    if diff.get("source_note"):
+        out.append(f'<p class="note">{rich(diff["source_note"])}</p>')
+    return "".join(out)
+
+
 def render_quick(lec: dict) -> str:
     teach = lec.get("teach") or {}
     lines = teach.get("quick") or lec["data"].get("takeaways_zh", [])
@@ -344,6 +452,8 @@ def render_lecture(course: dict, lec: dict, index: int, cfg: dict) -> str:
     tabs.append(("quick", "速讀", render_quick(lec)))
     if quiz_items(lec):                      # older notes carry no questions: no empty tab
         tabs.append(("quiz", "練題", render_quiz(course, lec, cfg)))
+    if lec.get("compare"):
+        tabs.append(("diff", "跨年比較", "<hr>".join(render_diff(pair, course, cfg) for pair in lec["compare"])))
     tabs.append(("outline", "課程題綱", render_outline(course, lec, cfg)))
     if not lec.get("teach"):
         tabs.insert(0, tabs.pop())           # no rewrite yet: the lecture outline leads
@@ -371,6 +481,7 @@ def render_course(course: dict, cfg: dict) -> str:
         hook = ((lec.get("teach") or {}).get("hook") or {}).get("q") or next(
             (s["question"].get("q", "") for s in segs if s.get("question")), "")
         tags = ('<span class="tag">教學版</span>' if lec.get("teach") else "") + (
+            '<span class="tag">跨年比較</span>' if lec.get("compare") else "") + (
             "" if lec["has"]["viewer.html"] else '<span class="tag off">播放頁尚未生成</span>')
         out.append(f'<a class="lec" href="{lecture_file(i)}">{thumb}<span>'
                    f'<strong>{i:02d}　{E(d["title"])}</strong>'
@@ -419,6 +530,8 @@ def render_home(courses: list[dict], cfg: dict) -> str:
 
 def build(cfg: dict, source, out_dir: Path, teach_dir=None) -> dict:
     courses = [load_course(source, c, teach_dir) for c in cfg["courses"]]
+    for warning in link_diffs(courses):
+        print("warning:", warning, file=sys.stderr)
     out_dir.mkdir(parents=True, exist_ok=True)
     for name in ("site.css", "search.js", "lecture.js"):
         (out_dir / name).write_text((ROOT / "assets" / name).read_text(encoding="utf-8"), encoding="utf-8")

@@ -110,6 +110,39 @@ class BuildTest(unittest.TestCase):
         home = (self.out / "index.html").read_text(encoding="utf-8")
         self.assertLess(home.index("c/2026-z/"), home.index("c/2026-x/"))
 
+    def test_comparison_shows_on_both_lectures_and_is_not_a_lecture(self):
+        old_folder = self.src / "2024" / "W"
+        old_folder.mkdir(parents=True)
+        (old_folder / "03-old.json").write_text(json.dumps(dict(LECTURE, title="舊課")), encoding="utf-8")
+        (old_folder / "03-old.viewer.html").write_text("", encoding="utf-8")
+        diff = {"format": "diff-1", "against": {"course": "2024-w", "stem": "03-old"}, "summary": "差別 <i>",
+                "added": [{"topic": "甲", "text": "新增的 **重點**", "t": 75, "page": "p3"}],
+                "removed": [{"text": "舊的才有", "t": 30}],
+                "changed": [{"old": "舊說法", "new": "新說法", "old_t": 40, "t": 80, "note": "原因"}],
+                "issues": [{"which": "old", "text": "口誤", "t": 50}], "source_note": "說明"}
+        new_folder = self.src / "2026" / "X y"
+        (new_folder / "01-demo.diff.json").write_text(json.dumps(diff), encoding="utf-8")
+        (new_folder / "02-lost.json").write_text(json.dumps(dict(LECTURE, stem="02-lost")), encoding="utf-8")
+        (new_folder / "02-lost.diff.json").write_text(
+            json.dumps(dict(diff, against={"course": "2024-w", "stem": "nope"})), encoding="utf-8")
+        cfg = dict(CFG, courses=[CFG["courses"][0],
+                                 {"id": "2024-w", "series": "系列", "year": 2024, "title": "舊", "path": "2024/W"}])
+        counts = build.build(cfg, build.open_source(str(self.src)), self.out)
+        self.assertEqual(counts, {"2026-x": 2, "2024-w": 1})          # .diff.json files are not lectures
+        new = (self.out / "c" / "2026-x" / "01.html").read_text(encoding="utf-8")
+        old = (self.out / "c" / "2024-w" / "01.html").read_text(encoding="utf-8")
+        for page_html, other in ((new, "../2024-w/01.html#tab-diff"), (old, "../2026-x/01.html#tab-diff")):
+            self.assertIn('data-tab="diff"', page_html)
+            self.assertIn(other, page_html)
+            self.assertIn("只有 2026 有講（1）", page_html)
+            self.assertIn("只有 2024 有講（1）", page_html)
+            self.assertIn("新增的 <strong>重點</strong>", page_html)
+            self.assertIn("差別 &lt;i&gt;", page_html)
+            self.assertIn("2024/W/03-old.viewer.html#t=30", page_html)     # removed item plays the old lecture
+            self.assertIn("X%20y/01-demo.viewer.html#t=75", page_html)     # added item plays the new one
+        self.assertNotIn('data-tab="diff"', (self.out / "c" / "2026-x" / "02.html").read_text(encoding="utf-8"))
+        self.assertIn("跨年比較", (self.out / "c" / "2024-w" / "index.html").read_text(encoding="utf-8"))
+
     def test_list_reports_unregistered_folders(self):
         other = self.src / "2025" / "Br2"
         other.mkdir(parents=True)

@@ -33,6 +33,21 @@ class CheckTeachTest(unittest.TestCase):
                        "callout kind", "unknown type 'quote'", "quiz 1: needs q and a"):
             self.assertIn(needle, out)
 
+    def test_diff_file(self):
+        good = {"format": "diff-1", "against": {"course": "2024-x", "stem": "old"}, "summary": "s", "source_note": "n",
+                "added": [{"text": "a", "t": 10}], "removed": [{"text": "r", "t": 900}],
+                "changed": [{"old": "o", "new": "n", "old_t": 900, "t": 20}],
+                "issues": [{"which": "old", "text": "i", "t": 950}]}
+        old = {"stem": "old", "duration_sec": 1000}
+        self.assertEqual(check_teach.check_diff(good, LECTURE, old), [])
+        bad = {"format": "diff-1", "against": {"course": "2024-x", "stem": "other"}, "summary": "s",
+               "added": [{"text": "a", "t": 900}], "changed": [{"old": "o", "old_t": 2000}],
+               "issues": [{"text": "i"}]}
+        out = "\n".join(check_teach.check_diff(bad, LECTURE, old))
+        for needle in ("against.stem", "missing source_note", "past the end of the new lecture",
+                       "past the end of the old lecture", "changed 1: missing new", "which must be"):
+            self.assertIn(needle, out)
+
 
 if __name__ == "__main__":
     unittest.main()
