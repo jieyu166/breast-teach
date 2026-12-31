@@ -95,6 +95,21 @@ class BuildTest(unittest.TestCase):
         build.build(CFG, build.open_source(str(self.src)), self.out, str(Path(self.tmp.name) / "teach"))
         self.assertIn("外部", (self.out / "c" / "2026-x" / "01.html").read_text(encoding="utf-8"))
 
+    def test_no_practice_tab_without_questions_and_home_keeps_listed_order(self):
+        old = {k: v for k, v in LECTURE.items() if k != "questions_zh"}
+        old["segments"] = [{k: v for k, v in LECTURE["segments"][0].items() if k != "question"}]
+        folder = self.src / "2026" / "Z"
+        folder.mkdir(parents=True)
+        (folder / "01-old.json").write_text(json.dumps(old), encoding="utf-8")
+        cfg = dict(CFG, courses=[{"id": "2026-z", "series": "系列", "year": 2026, "title": "甲", "path": "2026/Z"},
+                                 CFG["courses"][0]])
+        build.build(cfg, build.open_source(str(self.src)), self.out)
+        page = (self.out / "c" / "2026-z" / "01.html").read_text(encoding="utf-8")
+        self.assertNotIn('data-tab="quiz"', page)
+        self.assertIn('data-tab="quiz"', (self.out / "c" / "2026-x" / "01.html").read_text(encoding="utf-8"))
+        home = (self.out / "index.html").read_text(encoding="utf-8")
+        self.assertLess(home.index("c/2026-z/"), home.index("c/2026-x/"))
+
     def test_list_reports_unregistered_folders(self):
         other = self.src / "2025" / "Br2"
         other.mkdir(parents=True)

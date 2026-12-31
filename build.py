@@ -341,11 +341,12 @@ def render_lecture(course: dict, lec: dict, index: int, cfg: dict) -> str:
     tabs = []
     if lec.get("teach"):
         tabs.append(("teach", "教學版", render_teach(course, lec, cfg)))
-    tabs += [("quick", "速讀", render_quick(lec)),
-             ("quiz", "練題", render_quiz(course, lec, cfg)),
-             ("outline", "課程題綱", render_outline(course, lec, cfg))]
+    tabs.append(("quick", "速讀", render_quick(lec)))
+    if quiz_items(lec):                      # older notes carry no questions: no empty tab
+        tabs.append(("quiz", "練題", render_quiz(course, lec, cfg)))
+    tabs.append(("outline", "課程題綱", render_outline(course, lec, cfg)))
     if not lec.get("teach"):
-        tabs.insert(0, tabs.pop(2))          # no rewrite yet: the lecture outline leads
+        tabs.insert(0, tabs.pop())           # no rewrite yet: the lecture outline leads
     out.append('<div class="tabs" role="tablist">' + "".join(
         f'<button type="button" role="tab" data-tab="{k}">{E(label)}</button>' for k, label, _ in tabs) + "</div>")
     for k, label, body in tabs:
@@ -404,7 +405,7 @@ def render_home(courses: list[dict], cfg: dict) -> str:
         series.setdefault(c["series"], []).append(c)
     for name, items in series.items():
         out.append(f'<section><h2>{E(name)}</h2>')
-        for c in sorted(items, key=lambda c: (-c["year"], c["title"])):
+        for c in sorted(items, key=lambda c: -c["year"]):   # newest year first; courses.json order within a year
             mins = sum(minutes(l["data"].get("duration_sec")) for l in c["lectures"])
             out.append(f'<a class="row" href="c/{E(c["id"])}/index.html"><span class="no">{c["year"]}</span><span>'
                        f'<strong>{E(c["title"])}</strong><br><span class="stat">{len(c["lectures"])} 堂　·　共 {mins} 分</span></span></a>')
