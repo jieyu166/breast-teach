@@ -172,6 +172,55 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(rows["2026/X y"]["players"], 1)
         self.assertEqual(rows["2025/Br2"], {"path": "2025/Br2", "lectures": 1, "players": 0, "title": "2025 課 & 二"})
 
+    def test_book_chapters_are_pages_without_video(self):
+        chapter = {"title": "第 1 章　Acquisition <x>", "source": "作者. 章名. Chapter 1.", "one_liner": "一句 **重點**",
+                   "hook": {"q": "先想？", "a": "答", "ref": "原書 Table 1.2"}, "quick": ["速讀一行"],
+                   "sections": [{"title": "小節甲", "ref": "原書〈Views〉", "blocks": [{"type": "p", "text": "內容"}]}],
+                   "quiz": [{"q": "題目？", "a": "解答", "ref": "原書 Box 1.1"}], "source_note": "說明"}
+        folder = self.src / "books" / "Req"
+        folder.mkdir(parents=True)
+        (folder / "02 second.teach.json").write_text(json.dumps(dict(chapter, title="第 2 章　Second")), encoding="utf-8")
+        (folder / "01 first.teach.json").write_text(json.dumps(chapter), encoding="utf-8")
+        (folder / "03 untitled.teach.json").write_text(json.dumps({"sections": [{"title": "x"}]}), encoding="utf-8")
+        book = {"id": "req", "series": "教科書", "kind": "book", "title": "某書", "about": "關於這本書", "path": "books/Req"}
+        empty = {"id": "none", "series": "教科書", "kind": "book", "title": "還沒寫的書", "path": "books/None"}
+        cfg = dict(CFG, courses=[CFG["courses"][0], book, empty])
+        counts = build.build(cfg, build.open_source(str(self.src)), self.out)
+        self.assertEqual(counts, {"2026-x": 1, "req": 2, "none": 0})
+        page = (self.out / "c" / "req" / "01.html").read_text(encoding="utf-8")
+        self.assertIn("第 1 章　Acquisition &lt;x&gt;", page)
+        self.assertIn("出處：作者. 章名. Chapter 1.", page)
+        self.assertIn("1 節　·　1 題", page)
+        self.assertIn('<span class="pg">原書〈Views〉</span>', page)
+        self.assertIn('<span class="pg">原書 Box 1.1</span>', page)
+        self.assertEqual([t for t in ("teach", "quick", "quiz", "outline", "diff") if f'data-tab="{t}"' in page],
+                         ["teach", "quick", "quiz"])
+        for absent in ("播放", "viewer.html", "<img", "分　·"):
+            self.assertNotIn(absent, page)
+        course = (self.out / "c" / "req" / "index.html").read_text(encoding="utf-8")
+        self.assertIn("2 章", course)
+        self.assertIn("關於這本書", course)
+        self.assertIn("一句 重點", course)
+        self.assertLess(course.index("第 1 章"), course.index("第 2 章"))
+        self.assertNotIn("播放頁尚未生成", course)
+        home = (self.out / "index.html").read_text(encoding="utf-8")
+        self.assertIn("1 門課　·　1 堂　·　1 本書　·　2 章", home)
+        self.assertIn('href="c/req/index.html"', home)
+        self.assertNotIn("還沒寫的書", home)                       # a book with no chapters stays off the site
+        self.assertFalse((self.out / "c" / "none").exists())
+        idx = json.loads(home.split('<script id="idx" type="application/json">')[1].split("</script>")[0].replace("<\\/", "</"))
+        kinds = {(r["k"], r["h"]) for r in idx if r["h"].startswith("c/req/01")}
+        self.assertEqual(kinds, {("書章", "c/req/01.html"), ("小節", "c/req/01.html#t1"),
+                                 ("重點", "c/req/01.html#tab-quick"), ("自測", "c/req/01.html#tab-quiz")})
+
+    def test_book_chapters_can_come_from_the_teach_folder(self):
+        extra = Path(self.tmp.name) / "teach" / "books" / "Req"
+        extra.mkdir(parents=True)
+        (extra / "01 a.teach.json").write_text(json.dumps({"title": "第 1 章", "sections": [{"title": "s"}]}), encoding="utf-8")
+        cfg = dict(CFG, courses=[{"id": "req", "series": "教科書", "kind": "book", "title": "某書", "path": "books/Req"}])
+        counts = build.build(cfg, build.open_source(str(self.src)), self.out, str(Path(self.tmp.name) / "teach"))
+        self.assertEqual(counts, {"req": 1})
+
     def test_time_format(self):
         self.assertEqual(build.fmt_time(75), "01:15")
         self.assertEqual(build.fmt_time(3725), "1:02:05")

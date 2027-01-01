@@ -21,7 +21,7 @@
 
   // Questions the reader marked "再看一次" in any lecture's practice tab.
   var titles = {};
-  idx.forEach(function (r) { if (r.k === '課程') titles[r.h] = r.l; });
+  idx.forEach(function (r) { if (r.k === '課程' || r.k === '書章') titles[r.h] = r.l; });
   var rows = [];
   Object.keys(titles).forEach(function (href) {
     var marks = {};

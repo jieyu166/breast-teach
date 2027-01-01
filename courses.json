@@ -79,6 +79,14 @@
       "year": 2024,
       "title": "113 乳篩疑異教育訓練課程（六）",
       "path": "2024/BrS6"
+    },
+    {
+      "id": "requisites-3e",
+      "series": "教科書",
+      "kind": "book",
+      "title": "Breast Imaging: The Requisites（第 3 版）",
+      "about": "Ikeda DM, Miyake KK 編，Elsevier。各章是依讀書筆記改寫的教學版，不是原書的翻譯，也沒有使用原書的圖表；內容以原書為準。",
+      "path": "books/Requisites"
     }
   ]
 }

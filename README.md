@@ -1,6 +1,6 @@
 # breast-teach
 
-乳房醫學教學網的產生器。讀取課程資料夾裡 lecture2notes 產生的 JSON，建出靜態網站：首頁（依系列與年份列課程、可搜尋題綱）、課程頁、各堂課的頁面（教學版、速讀、練題、課程題綱），時間碼連回原始課程的播放頁。
+乳房醫學教學網的產生器。讀取課程資料夾裡 lecture2notes 產生的 JSON，建出靜態網站：首頁（依系列與年份列課程、可搜尋題綱）、課程頁、各堂課的頁面（教學版、速讀、練題、課程題綱），時間碼連回原始課程的播放頁。另有教科書書架，每一章是一頁教學版。
 
 這個 repo 只放產生器與課程清單。課程內容在建置時才從課程資料夾讀取並寫到輸出資料夾，不會進版本庫。
 
@@ -37,6 +37,7 @@ python build.py --source "\\jieyu-nas\web\courses\Breast" --list
 | `id` | 網址用的代號，例如 `2026-br1` |
 | `series` | 系列名稱，首頁依此分區（例如「乳疑陽課程」「乳房醫學新知」） |
 | `year` | 年份，同系列內由新到舊排 |
+| `kind` | 只有書要填，值為 `book`（見「教科書書架」） |
 | `title` | 課程名稱 |
 | `path` | 課程資料夾相對於 `--source` 的路徑，例如 `2026/Br1` |
 
@@ -87,6 +88,20 @@ python build.py --source "\\jieyu-nas\web\courses\Breast" --list
 怎麼寫見 [教學版寫作規格](docs/teach-authoring.md)；寫完用 `python check_teach.py <檔案> --lecture <課程 JSON>` 檢查格式。
 
 `t` 是影片秒數，會變成連回播放頁的時間碼；`callout` 的 `kind` 可為 `pitfall`、`tip`、`note`；`frame` 是相對於課程資料夾的投影片圖路徑。除了 `sections` 之外的欄位都可省略；沒有 `quiz` 時，練題用 lecture2notes 每段的自測題。
+
+## 教科書書架
+
+一本書是 `courses.json` 裡 `kind` 為 `book` 的一筆；它沒有影片，也沒有 lecture2notes 的 JSON。書的資料夾裡每一個有 `title` 的 `<檔名>.teach.json` 就是一章，依檔名排序，頁面只有教學版、速讀、練題三個分頁。
+
+```json
+{"id": "requisites-3e", "series": "教科書", "kind": "book",
+ "title": "書名（版次）", "about": "顯示在書的目錄頁的一句說明", "path": "books/Requisites"}
+```
+
+- 書不用填 `year`。資料夾裡還沒有任何一章時，這本書不會出現在網站上。
+- 章節檔多了 `title`、`source` 與指回原書位置的 `ref`，沒有 `t`、`frame`、`caption`；寫法見 [教學版寫作規格](docs/teach-authoring.md) 第五節，格式檢查用 `python check_teach.py <檔案> --chapter`。
+- 從網址建置時無法列出資料夾內容，章節檔要用 `--teach <資料夾>` 提供。
+- 各章是依讀書筆記改寫的教學版，不是原書的翻譯，也不放原書的圖表；章節檔和課程的教學版一樣放在 NAS，不進這個 repo。
 
 ## 測試
 

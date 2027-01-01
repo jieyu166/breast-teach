@@ -33,6 +33,18 @@ class CheckTeachTest(unittest.TestCase):
                        "callout kind", "unknown type 'quote'", "quiz 1: needs q and a"):
             self.assertIn(needle, out)
 
+    def test_chapter_file(self):
+        chapter = {"title": "第 1 章", "source": "出處", "hook": {"q": "q", "a": "a", "ref": "原書 Table 1.1"},
+                   "one_liner": "x", "quick": ["a"], "source_note": "n",
+                   "sections": [{"title": "s", "ref": "原書〈Heading〉", "blocks": [{"type": "p", "text": "p"}]}],
+                   "quiz": [{"q": "q", "a": "a"}]}
+        self.assertEqual(check_teach.check(chapter, None, chapter=True), [])
+        out = "\n".join(check_teach.check(dict(GOOD, quiz=[{"q": "q", "a": "a", "ref": ""}]), None, chapter=True))
+        for needle in ("missing title", "missing source", "hook: a chapter has no t", "section 1: a chapter has no frame",
+                       "quiz 1: ref must be a non-empty string"):
+            self.assertIn(needle, out)
+        self.assertEqual(check_teach.check(dict(GOOD, hook={"q": "q", "a": "a", "ref": "講義 p3"}), LECTURE), [])
+
     def test_diff_file(self):
         good = {"format": "diff-1", "against": {"course": "2024-x", "stem": "old"}, "summary": "s", "source_note": "n",
                 "added": [{"text": "a", "t": 10}], "removed": [{"text": "r", "t": 900}],

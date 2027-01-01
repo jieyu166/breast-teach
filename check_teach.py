@@ -4,6 +4,7 @@ against the lecture JSON.
 
     python check_teach.py lecture.teach.json --lecture lecture.json
     python check_teach.py lecture.diff.json --lecture lecture.json --against older-lecture.json
+    python check_teach.py chapter.teach.json --chapter        (a book chapter: no lecture behind it)
 
 This only checks form. Whether the content is faithful to the source needs a reader.
 """
@@ -29,7 +30,8 @@ def texts(value):
             yield from texts(v)
 
 
-def check(teach: dict, lecture: dict | None = None) -> list[str]:
+def check(teach: dict, lecture: dict | None = None, chapter: bool = False) -> list[str]:
+    """`chapter`: the file stands alone as one chapter of a book, with no lecture JSON behind it."""
     err: list[str] = []
     duration = (lecture or {}).get("duration_sec")
     frames = {f for s in (lecture or {}).get("segments", []) for f in [s.get("frame"), *(s.get("frames") or [])] if f}
@@ -42,9 +44,20 @@ def check(teach: dict, lecture: dict | None = None) -> list[str]:
         elif duration and t > duration:
             err.append(f"{where}: t={t} is past the end of the lecture ({duration}s)")
 
-    for key in ("hook", "one_liner", "quick", "sections", "quiz", "source_note"):
+    for key in ("hook", "one_liner", "quick", "sections", "quiz", "source_note") + (("title", "source") if chapter else ()):
         if not teach.get(key):
             err.append(f"missing {key}")
+
+    def place_ok(where: str, item: dict) -> None:
+        if "ref" in item and not (isinstance(item["ref"], str) and item["ref"].strip()):
+            err.append(f"{where}: ref must be a non-empty string")
+        if chapter:                                   # no video and no slides to point at
+            for field in ("t", "frame", "caption"):
+                if field in item:
+                    err.append(f"{where}: a chapter has no {field}; point to the book with ref")
+
+    if isinstance(teach.get("hook"), dict):
+        place_ok("hook", teach["hook"])
     hook = teach.get("hook") or {}
     if hook and not (hook.get("q") and hook.get("a")):
         err.append("hook needs q and a")
@@ -60,6 +73,7 @@ def check(teach: dict, lecture: dict | None = None) -> list[str]:
         if not sec.get("title"):
             err.append(f"{where}: missing title")
         time_ok(where, sec.get("t"))
+        place_ok(where, sec)
         if sec.get("frame") and frames and sec["frame"] not in frames:
             err.append(f"{where}: frame is not one of the lecture's frames: {sec['frame']}")
         for j, block in enumerate(sec.get("blocks", []), 1):
@@ -83,6 +97,7 @@ def check(teach: dict, lecture: dict | None = None) -> list[str]:
         if not (q.get("q") and q.get("a")):
             err.append(f"quiz {i}: needs q and a")
         time_ok(f"quiz {i}", q.get("t"))
+        place_ok(f"quiz {i}", q)
 
     for text in texts(teach):
         if text.count("**") % 2:
@@ -156,6 +171,7 @@ def main(argv=None) -> int:
     ap.add_argument("teach")
     ap.add_argument("--lecture", help="the lecture JSON the file was written about")
     ap.add_argument("--against", help="for a .diff.json: the earlier lecture JSON it is compared with")
+    ap.add_argument("--chapter", action="store_true", help="the file is a book chapter with no lecture behind it")
     args = ap.parse_args(argv)
 
     def read(path):
@@ -169,7 +185,7 @@ def main(argv=None) -> int:
     if isinstance(teach, dict) and ("against" in teach or str(teach.get("format", "")).startswith("diff-")):
         problems = check_diff(teach, lecture, older)
     else:
-        problems = check(teach, lecture)
+        problems = check(teach, lecture, args.chapter)
     print("\n".join(problems) or "OK")
     return 1 if problems else 0
 
