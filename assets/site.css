@@ -80,4 +80,4 @@ h4.topic{font-size:.9rem;color:var(--accent-deep);margin:1rem 0 .1rem;font-weigh
 .refs{white-space:normal}.pg{color:var(--soft);font-size:.82rem;margin-left:.3rem;white-space:nowrap}
 .lec.plain{grid-template-columns:1fr}
 .src{margin:.3rem 0 0}
-h3 .pg,.qcard .pg{font-weight:400}
+h3 .pg,.qcard .pg,.ask .pg{font-weight:400;white-space:normal}
