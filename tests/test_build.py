@@ -143,6 +143,26 @@ class BuildTest(unittest.TestCase):
         self.assertNotIn('data-tab="diff"', (self.out / "c" / "2026-x" / "02.html").read_text(encoding="utf-8"))
         self.assertIn("跨年比較", (self.out / "c" / "2024-w" / "index.html").read_text(encoding="utf-8"))
 
+    def test_older_notes_without_title_or_duration_are_read(self):
+        folder = self.src / "2025" / "Old"
+        folder.mkdir(parents=True)
+        old = {"video_title": "舊格式課", "overall_summary_zh": "摘要", "takeaways_zh": ["重點"],
+               "segments": [{"index": 1, "start_time": "00:00", "end_time": "02:00", "start_sec": 0, "end_sec": 120,
+                             "title": "第一段", "summary_zh": "段摘要", "bullets_zh": ["純文字條列"]},
+                            {"index": 2, "start_sec": 120, "end_sec": 300, "title": "第二段", "bullets_zh": []}]}
+        (folder / "20250517-01.json").write_text(json.dumps(old), encoding="utf-8")
+        (folder / "untitled.json").write_text(json.dumps({"segments": [{"index": 1}]}), encoding="utf-8")
+        cfg = dict(CFG, courses=[{"id": "2025-old", "series": "系列", "year": 2025, "title": "舊", "path": "2025/Old"}])
+        counts = build.build(cfg, build.open_source(str(self.src)), self.out)
+        self.assertEqual(counts, {"2025-old": 1})
+        page = (self.out / "c" / "2025-old" / "01.html").read_text(encoding="utf-8")
+        self.assertIn("舊格式課", page)
+        self.assertIn("純文字條列", page)
+        self.assertIn("5 分", page)
+        self.assertNotIn('data-tab="quiz"', page)
+        rows = {r["path"]: r for r in build.open_source(str(self.src)).discover()}
+        self.assertEqual(rows["2025/Old"]["lectures"], 1)
+
     def test_list_reports_unregistered_folders(self):
         other = self.src / "2025" / "Br2"
         other.mkdir(parents=True)

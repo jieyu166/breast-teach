@@ -28,6 +28,8 @@ python build.py --source https://jieyu166.synology.me/courses/Breast --out dist
 python build.py --source "\\jieyu-nas\web\courses\Breast" --list
 ```
 
+較早版本的 lecture2notes 筆記（標題欄位是 `video_title`、沒有 `duration_sec`）也讀得到：標題取 `video_title`，長度取最後一段的結束時間。這類筆記沒有每段自測題，課程頁不會有「練題」分頁。
+
 它會標出每個資料夾是否已登記、有幾堂、幾堂已有播放頁，並印出未登記資料夾的 `courses.json` 項目。把 `series` 填好後貼進 `courses.json` 的 `courses`，再重建。
 
 | 欄位 | 說明 |

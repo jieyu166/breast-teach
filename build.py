@@ -56,7 +56,7 @@ class DirSource:
                 data = json.loads(f.read_text(encoding="utf-8-sig"))
             except (OSError, ValueError):
                 continue
-            if not is_lecture(data):
+            if as_lecture(data) is None:
                 continue
             rel = f.parent.relative_to(self.base).as_posix()
             row = found.setdefault(rel, {"path": rel, "lectures": 0, "players": 0})
@@ -90,7 +90,10 @@ class UrlSource:
             page = self._get(self._url(path)).read().decode("utf-8", "replace")
         except (urllib.error.URLError, OSError):
             return []
-        return sorted({html.unescape(s) for s in re.findall(r'data-stem="([^"]+)"', page)})
+        stems = re.findall(r'data-stem="([^"]+)"', page)
+        if not stems:  # hub pages made before data-stem: take the player links
+            stems = [urllib.parse.unquote(s) for s in re.findall(r'href="([^"/#?]+)\.viewer\.html"', page)]
+        return sorted({html.unescape(s) for s in stems})
 
     def read_json(self, path: str, stem: str):
         try:
@@ -113,6 +116,23 @@ def open_source(base: str):
 
 def is_lecture(data) -> bool:
     return isinstance(data, dict) and bool(data.get("segments")) and "title" in data
+
+
+def as_lecture(data):
+    """The lecture in a notes JSON, or None. Notes written before the current schema
+    call the title `video_title` and carry no duration; both are filled in here."""
+    if not isinstance(data, dict) or not data.get("segments"):
+        return None
+    if "title" not in data:
+        if not data.get("video_title"):
+            return None
+        data = dict(data, title=data["video_title"])
+    if not data.get("duration_sec"):
+        ends = [s.get("end_sec") for s in data["segments"] if isinstance(s, dict)]
+        ends = [e for e in ends if isinstance(e, (int, float))]
+        if ends:
+            data = dict(data, duration_sec=max(ends))
+    return data
 
 
 def is_teach(data) -> bool:
@@ -153,8 +173,8 @@ def load_diff(source, teach_dir, path: str, stem: str):
 def load_course(source, course: dict, teach_dir=None) -> dict:
     lectures = []
     for stem in source.stems(course["path"]):
-        data = source.read_json(course["path"], stem)
-        if not is_lecture(data):
+        data = as_lecture(source.read_json(course["path"], stem))
+        if data is None:
             continue
         has = {ext: source.exists(course["path"], f"{stem}.{ext}") for ext in ("viewer.html", "pdf", "mp4")}
         lectures.append({"stem": stem, "data": data, "has": has,
