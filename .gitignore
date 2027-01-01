@@ -2,3 +2,14 @@ dist/
 data/
 __pycache__/
 *.pyc
+
+# Course content stays on the NAS, never in this public repo:
+# teaching versions, cross-year comparisons, review lists and delivery bundles.
+*.teach.json
+*.diff.json
+courses-Breast/
+待判斷清單/
+*待醫師判斷清單.md
+review-notes*.md
+說明.txt
+*.zip
