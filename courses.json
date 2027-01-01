@@ -87,6 +87,14 @@
       "title": "Breast Imaging: The Requisites（第 3 版）",
       "about": "Ikeda DM, Miyake KK 編，Elsevier。各章是依讀書筆記改寫的教學版，不是原書的翻譯，也沒有使用原書的圖表；內容以原書為準。",
       "path": "books/Requisites"
+    },
+    {
+      "id": "papers-breast",
+      "series": "期刊導讀",
+      "kind": "papers",
+      "title": "乳房影像文獻導讀",
+      "about": "每篇是依讀書筆記改寫的導讀頁，不是原文的翻譯，也沒有使用原文的圖表；內容以原文為準。",
+      "path": "papers/Breast"
     }
   ]
 }
