@@ -221,6 +221,20 @@ class BuildTest(unittest.TestCase):
         counts = build.build(cfg, build.open_source(str(self.src)), self.out, str(Path(self.tmp.name) / "teach"))
         self.assertEqual(counts, {"req": 1})
 
+    def test_papers_shelf_lists_newest_first(self):
+        folder = self.src / "papers" / "Breast"
+        folder.mkdir(parents=True)
+        for stem, title in (("2019 RG old", "舊文"), ("2026 R new", "新文")):
+            (folder / f"{stem}.teach.json").write_text(
+                json.dumps({"title": title, "source": "出處", "sections": [{"title": "s"}]}), encoding="utf-8")
+        cfg = dict(CFG, courses=[{"id": "papers", "series": "期刊導讀", "kind": "papers", "title": "乳房影像文獻", "path": "papers/Breast"}])
+        self.assertEqual(build.build(cfg, build.open_source(str(self.src)), self.out), {"papers": 2})
+        self.assertIn("新文", (self.out / "c" / "papers" / "01.html").read_text(encoding="utf-8"))
+        self.assertIn("2 篇", (self.out / "c" / "papers" / "index.html").read_text(encoding="utf-8"))
+        home = (self.out / "index.html").read_text(encoding="utf-8")
+        self.assertIn("0 門課　·　0 堂　·　2 篇文獻", home)
+        self.assertIn('"k": "文獻"', home)
+
     def test_time_format(self):
         self.assertEqual(build.fmt_time(75), "01:15")
         self.assertEqual(build.fmt_time(3725), "1:02:05")

@@ -180,18 +180,23 @@ def load_diff(source, teach_dir, path: str, stem: str):
     return load_sidecar(source, teach_dir, path, stem, DIFF_SUFFIX, is_diff)
 
 
-def is_book(course: dict) -> bool:
-    return course.get("kind") == "book"
+# Shelves of standalone pages (no lecture JSON): kind -> (unit of one page, badge on the home row, search label)
+SHELVES = {"book": ("章", "書", "書章"), "papers": ("篇", "文", "文獻")}
+
+
+def is_shelf(course: dict) -> bool:
+    return course.get("kind") in SHELVES
 
 
 def load_book(source, course: dict, teach_dir=None) -> dict:
-    """A book has no lecture JSON: each `<stem>.teach.json` with a `title` is one chapter."""
+    """A book or a set of papers has no lecture JSON: each `<stem>.teach.json` with a `title`
+    is one page. Chapters run in file-name order; papers newest first (file names start with the year)."""
     stems = set(source.teach_stems(course["path"]))
     if teach_dir:
         folder = Path(teach_dir) / course["path"]
         stems |= {p.name[:-len(TEACH_SUFFIX)] for p in folder.glob("*" + TEACH_SUFFIX)} if folder.is_dir() else set()
     chapters = []
-    for stem in sorted(stems):
+    for stem in sorted(stems, reverse=course["kind"] == "papers"):
         teach = load_teach(source, teach_dir, course["path"], stem)
         if not teach or not teach.get("title"):
             continue
@@ -202,7 +207,7 @@ def load_book(source, course: dict, teach_dir=None) -> dict:
 
 
 def load_course(source, course: dict, teach_dir=None) -> dict:
-    if is_book(course):
+    if is_shelf(course):
         return load_book(source, course, teach_dir)
     lectures = []
     for stem in source.stems(course["path"]):
@@ -536,8 +541,8 @@ def render_lecture(course: dict, lec: dict, index: int, cfg: dict) -> str:
 
 def course_stat(course: dict) -> str:
     lecs = course["lectures"]
-    if is_book(course):
-        return f"{len(lecs)} 章"
+    if is_shelf(course):
+        return f'{len(lecs)} {SHELVES[course["kind"]][0]}'
     return f'{len(lecs)} 堂　·　共 {sum(minutes(l["data"].get("duration_sec")) for l in lecs)} 分'
 
 
@@ -580,7 +585,7 @@ def search_index(courses: list[dict]) -> list[dict]:
             d, href = lec["data"], f'c/{c["id"]}/{lecture_file(i)}'
             if lec.get("chapter"):
                 teach, plain = lec["teach"], lambda x: str(x).replace("**", "")
-                rows.append({"h": href, "l": d["title"], "k": "書章", "x": d["title"]})
+                rows.append({"h": href, "l": d["title"], "k": SHELVES[c["kind"]][2], "x": d["title"]})
                 rows += [{"h": f"{href}#t{n}", "l": d["title"], "k": "小節", "x": plain(s.get("title", ""))}
                          for n, s in enumerate(teach.get("sections", []), 1)]
                 rows += [{"h": f"{href}#tab-quick", "l": d["title"], "k": "重點", "x": plain(x)} for x in teach.get("quick") or []]
@@ -598,11 +603,14 @@ def search_index(courses: list[dict]) -> list[dict]:
 
 
 def render_home(courses: list[dict], cfg: dict) -> str:
-    books = [c for c in courses if is_book(c)]
-    taught = [c for c in courses if not is_book(c)]
+    books = [c for c in courses if c.get("kind") == "book"]
+    papers = [c for c in courses if c.get("kind") == "papers"]
+    taught = [c for c in courses if not is_shelf(c)]
     stat = f'{len(taught)} 門課　·　{sum(len(c["lectures"]) for c in taught)} 堂'
     if books:
         stat += f'　·　{len(books)} 本書　·　{sum(len(c["lectures"]) for c in books)} 章'
+    if papers:
+        stat += f'　·　{sum(len(c["lectures"]) for c in papers)} 篇文獻'
     out = [f'<h1>{E(cfg["site_title"])}</h1><p class="lede">{E(cfg.get("site_tagline", ""))}</p>',
            f'<p class="stat">{stat}</p>',
            '<input id="q" type="search" placeholder="搜尋課程、段落題綱、重點、自測題" autocomplete="off"><div id="results"></div>',
@@ -613,7 +621,7 @@ def render_home(courses: list[dict], cfg: dict) -> str:
     for name, items in series.items():
         out.append(f'<section><h2>{E(name)}</h2>')
         for c in sorted(items, key=lambda c: -(c.get("year") or 0)):   # newest year first; courses.json order within a year
-            out.append(f'<a class="row" href="c/{E(c["id"])}/index.html"><span class="no">{c.get("year") or "書"}</span><span>'
+            out.append(f'<a class="row" href="c/{E(c["id"])}/index.html"><span class="no">{c.get("year") or SHELVES.get(c.get("kind"), ("", ""))[1]}</span><span>'
                        f'<strong>{E(c["title"])}</strong><br><span class="stat">{course_stat(c)}</span></span></a>')
         out.append("</section>")
     data = json.dumps(search_index(courses), ensure_ascii=False).replace("</", "<\\/")
@@ -625,7 +633,7 @@ def render_home(courses: list[dict], cfg: dict) -> str:
 
 def build(cfg: dict, source, out_dir: Path, teach_dir=None) -> dict:
     loaded = [load_course(source, c, teach_dir) for c in cfg["courses"]]
-    courses = [c for c in loaded if c["lectures"] or not is_book(c)]   # a book with no chapters yet stays off the site
+    courses = [c for c in loaded if c["lectures"] or not is_shelf(c)]   # an empty shelf stays off the site
     for warning in link_diffs(courses):
         print("warning:", warning, file=sys.stderr)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -680,10 +688,10 @@ def main(argv=None) -> int:
     if args.media_base:
         cfg["media_base"] = args.media_base
     counts = build(cfg, source, Path(args.out), args.teach)
-    books = {c["id"] for c in cfg["courses"] if is_book(c)}
+    books = {c["id"] for c in cfg["courses"] if is_shelf(c)}
     for cid, n in counts.items():
         if cid in books:
-            print(f"{cid}: {n} chapters" + ("" if n else "  (no chapter files found; left off the site)"))
+            print(f"{cid}: {n} pages" + ("" if n else "  (no teaching files found; left off the site)"))
         else:
             print(f"{cid}: {n} lectures" + ("" if n else "  (no lecture JSON found)"))
     return 0 if any(counts.values()) else 1

@@ -100,6 +100,7 @@ python build.py --source "\\jieyu-nas\web\courses\Breast" --list
 
 - 書不用填 `year`。資料夾裡還沒有任何一章時，這本書不會出現在網站上。
 - 章節檔多了 `title`、`source` 與指回原書位置的 `ref`，沒有 `t`、`frame`、`caption`；寫法見 [教學版寫作規格](docs/teach-authoring.md) 第五節，格式檢查用 `python check_teach.py <檔案> --chapter`。
+- 期刊文獻用同一套做法：`kind` 填 `papers`，資料夾裡每個檔是一篇的導讀頁，檔名以年份開頭，新的排前面；`ref` 寫「原文〈小節標題〉」或「原文 Figure 3」。
 - 從網址建置時無法列出資料夾內容，章節檔要用 `--teach <資料夾>` 提供。
 - 各章是依讀書筆記改寫的教學版，不是原書的翻譯，也不放原書的圖表；章節檔和課程的教學版一樣放在 NAS，不進這個 repo。
 
