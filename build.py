@@ -124,21 +124,22 @@ def open_source(base: str):
 
 # ---------- model ----------
 
-def is_lecture(data) -> bool:
-    return isinstance(data, dict) and bool(data.get("segments")) and "title" in data
-
-
 def as_lecture(data):
     """The lecture in a notes JSON, or None. Notes written before the current schema
     call the title `video_title` and carry no duration; both are filled in here."""
-    if not isinstance(data, dict) or not data.get("segments"):
+    segments = data.get("segments") if isinstance(data, dict) else None
+    if not isinstance(segments, list):
+        return None  # a status or summary file can carry a count under the same key
+    segments = [s for s in segments if isinstance(s, dict)]
+    if not segments:
         return None
+    data = dict(data, segments=segments)
     if "title" not in data:
         if not data.get("video_title"):
             return None
         data = dict(data, title=data["video_title"])
     if not data.get("duration_sec"):
-        ends = [s.get("end_sec") for s in data["segments"] if isinstance(s, dict)]
+        ends = [s.get("end_sec") for s in segments]
         ends = [e for e in ends if isinstance(e, (int, float))]
         if ends:
             data = dict(data, duration_sec=max(ends))

@@ -163,6 +163,17 @@ class BuildTest(unittest.TestCase):
         rows = {r["path"]: r for r in build.open_source(str(self.src)).discover()}
         self.assertEqual(rows["2025/Old"]["lectures"], 1)
 
+    def test_json_whose_segments_are_not_a_list_is_not_a_lecture(self):
+        """A status or summary file may carry a count under `segments`; it must not stop the build or --list."""
+        folder = self.src / "2026" / "X y"
+        (folder / "summary.json").write_text(json.dumps({"title": "統計", "segments": 12}), encoding="utf-8")
+        (folder / "words.json").write_text(json.dumps({"title": "字串", "segments": "none"}), encoding="utf-8")
+        (folder / "mixed.json").write_text(json.dumps({"title": "雜", "segments": [3, "x", None]}), encoding="utf-8")
+        rows = {r["path"]: r for r in build.open_source(str(self.src)).discover()}
+        self.assertEqual(rows["2026/X y"]["lectures"], 1)
+        counts = build.build(CFG, build.open_source(str(self.src)), self.out)
+        self.assertEqual(counts["2026-x"], 1)
+
     def test_list_reports_unregistered_folders(self):
         other = self.src / "2025" / "Br2"
         other.mkdir(parents=True)
