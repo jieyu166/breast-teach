@@ -163,6 +163,14 @@ class BuildTest(unittest.TestCase):
         rows = {r["path"]: r for r in build.open_source(str(self.src)).discover()}
         self.assertEqual(rows["2025/Old"]["lectures"], 1)
 
+    def test_list_leaves_out_backup_folders(self):
+        for sub in ("_backup_20261107_pre_v21", "_old/deeper"):
+            folder = self.src / "2026" / "X y" / sub
+            folder.mkdir(parents=True)
+            (folder / "01-demo.json").write_text(json.dumps(LECTURE), encoding="utf-8")
+        rows = [r["path"] for r in build.open_source(str(self.src)).discover()]
+        self.assertEqual(rows, ["2026/X y"])
+
     def test_json_whose_segments_are_not_a_list_is_not_a_lecture(self):
         """A status or summary file may carry a count under `segments`; it must not stop the build or --list."""
         folder = self.src / "2026" / "X y"

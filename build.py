@@ -54,10 +54,13 @@ class DirSource:
         return sorted(p.name[:-len(TEACH_SUFFIX)] for p in folder.glob("*" + TEACH_SUFFIX))
 
     def discover(self) -> list[dict]:
-        """Every folder under the root that holds lecture JSON, for --list."""
+        """Every folder under the root that holds lecture JSON, for --list.
+        A folder whose name starts with `_` (a backup copy) is left out, with all below it."""
         found: dict[str, dict] = {}
         for f in sorted(self.base.rglob("*.json")):
             if f.name.endswith(SIDECARS):
+                continue
+            if any(part.startswith("_") for part in f.parent.relative_to(self.base).parts):
                 continue
             try:
                 data = json.loads(f.read_text(encoding="utf-8-sig"))

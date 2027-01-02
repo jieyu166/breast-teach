@@ -32,6 +32,8 @@ python build.py --source "\\jieyu-nas\web\courses\Breast" --list
 
 它會標出每個資料夾是否已登記、有幾堂、幾堂已有播放頁，並印出未登記資料夾的 `courses.json` 項目。把 `series` 填好後貼進 `courses.json` 的 `courses`，再重建。
 
+名稱以 `_` 開頭的資料夾（例如備份用的 `_backup_…`）和它底下的內容不會列出。筆記旁邊的報告檔（`segments` 記的是段數而不是段落）也不算一堂課。
+
 | 欄位 | 說明 |
 | --- | --- |
 | `id` | 網址用的代號，例如 `2026-br1` |
