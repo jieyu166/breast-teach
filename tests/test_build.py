@@ -167,6 +167,8 @@ class BuildTest(unittest.TestCase):
         """A status or summary file may carry a count under `segments`; it must not stop the build or --list."""
         folder = self.src / "2026" / "X y"
         (folder / "summary.json").write_text(json.dumps({"title": "統計", "segments": 12}), encoding="utf-8")
+        report = {"stem": "01-demo", "title": "報告", "segments": 10}
+        (folder / "01-demo.lecture_v4_report.json").write_text(json.dumps(report), encoding="utf-8")
         (folder / "words.json").write_text(json.dumps({"title": "字串", "segments": "none"}), encoding="utf-8")
         (folder / "mixed.json").write_text(json.dumps({"title": "雜", "segments": [3, "x", None]}), encoding="utf-8")
         rows = {r["path"]: r for r in build.open_source(str(self.src)).discover()}
